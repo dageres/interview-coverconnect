@@ -182,6 +182,38 @@ router.get('/:id', (req, res) => {
   });
 });
 
+// Bounded audio transcription for an authenticated interview.
+const transcriptionLimits = new Map();
+router.post('/:id/transcribe', raw({ type: 'audio/*', limit: '950kb' }), async (req, res) => {
+  const interview = db.prepare('SELECT * FROM interviews WHERE id = ?').get(req.params.id);
+  if (!interview || !verifyResumeToken(req, interview)) return res.status(403).json({ error: 'Intervijas sesija nav derīga.' });
+  if (interview.status !== 'in_progress') return res.status(400).json({ error: 'Intervija vairs nav aktīva.' });
+  if (!checkLimit(transcriptionLimits, req.ip, 20, 60000)) return res.status(429).json({ error: 'Pārāk daudz ierakstu. Mēģini pēc brīža.' });
+  if (!Buffer.isBuffer(req.body) || req.body.length < 100) return res.status(400).json({ error: 'Ieraksts ir tukšs. Mēģini vēlreiz.' });
+  if (!process.env.DEEPGRAM_API_KEY) return res.status(503).json({ error: 'Balss pakalpojums šobrīd nav pieejams.' });
+  const type = (req.get('content-type') || '').split(';')[0];
+  if (!['audio/webm','audio/ogg','audio/mp4','audio/wav','audio/x-wav','audio/mpeg','audio/aac'].includes(type)) return res.status(400).json({ error: 'Neatbalstīts audio formāts.' });
+  try {
+    const response = await fetch('https://api.deepgram.com/v1/listen?model=nova-2&language=lv&smart_format=true', {
+      method: 'POST',
+      headers: { Authorization: 'Token ' + process.env.DEEPGRAM_API_KEY, 'Content-Type': type },
+      body: req.body,
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!response.ok) {
+      console.error('Transcription service status:', response.status);
+      return res.status(502).json({ error: 'Neizdevās atpazīt runu. Mēģini vēlreiz vai ievadi atbildi ar tekstu.' });
+    }
+    const result = await response.json();
+    const transcript = result.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim();
+    if (!transcript) return res.status(422).json({ error: 'Runu neizdevās saklausīt. Pārbaudi mikrofonu un mēģini vēlreiz.' });
+    res.json({ transcript });
+  } catch (err) {
+    console.error('Transcription error:', err.message);
+    res.status(502).json({ error: 'Balss pakalpojums nav pieejams. Mēģini vēlreiz.' });
+  }
+});
+
 // Optional portrait; authenticated via the interview resume token.
 router.post('/:id/photo', raw({ type: 'image/jpeg', limit: '1mb' }), (req, res) => {
   const interview = db.prepare('SELECT * FROM interviews WHERE id = ?').get(req.params.id);

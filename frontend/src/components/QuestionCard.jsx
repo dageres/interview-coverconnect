@@ -1,111 +1,96 @@
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useEffect } from 'react';
+import { transcribeAudio } from '../lib/api';
 
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-export default function QuestionCard({ question, value, onChange, onSubmit, submitting }) {
-  const [listening, setListening] = useState(false);
-  const [interim, setInterim] = useState('');
-  const recognitionRef = useRef(null);
-  const committedRef = useRef(value);
-  committedRef.current = value;
-
-  const toggleListen = useCallback(() => {
-    if (!SpeechRecognition) return;
-
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
-      setInterim('');
+export default function QuestionCard({ question, value, onChange, onSubmit, submitting, interviewId }) {
+  const [status, setStatus] = useState('idle');
+  const [error, setError] = useState('');
+  const [usedVoice, setUsedVoice] = useState(false);
+  const recorder = useRef(null);
+  const stream = useRef(null);
+  const timer = useRef(null);
+  const mounted = useRef(true);
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
+  const cleanup = () => {
+    clearTimeout(timer.current);
+    stream.current?.getTracks().forEach(track => track.stop());
+    stream.current = null;
+  };
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (recorder.current?.state === 'recording') {
+        recorder.current.onstop = null;
+        recorder.current.stop();
+      }
+      cleanup();
+    };
+  }, []);
+  const stop = () => {
+    if (recorder.current?.state === 'recording') recorder.current.stop();
+  };
+  const start = async () => {
+    setError('');
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+      setError('Šī pārlūkprogramma neatbalsta balss ierakstu. Izmanto Chrome, Safari vai Edge, vai ieraksti atbildi ar tekstu.');
       return;
     }
-
-    const recognition = new SpeechRecognition();
-    recognition.lang = 'lv-LV';
-    recognition.interimResults = true;
-    recognition.continuous = true;
-    recognitionRef.current = recognition;
-
-    recognition.onresult = (event) => {
-      let finalText = '';
-      let interimText = '';
-      for (let i = 0; i < event.results.length; i++) {
-        const transcript = event.results[i][0].transcript;
-        if (event.results[i].isFinal) {
-          finalText += transcript + ' ';
-        } else {
-          interimText += transcript;
-        }
-      }
-      if (finalText) {
-        onChange((prev) => (prev ? prev + ' ' + finalText.trim() : finalText.trim()));
-        setInterim(interimText);
-      } else {
-        setInterim(interimText);
-      }
-    };
-
-    recognition.onerror = () => { setListening(false); setInterim(''); };
-    recognition.onend = () => { setListening(false); setInterim(''); };
-
-    setListening(true);
-    recognition.start();
-  }, [listening, onChange]);
-
-  const displayValue = interim ? (value ? value + ' ' + interim : interim) : value;
-
+    setStatus('connecting');
+    try {
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mounted.current) { mic.getTracks().forEach(track => track.stop()); return; }
+      stream.current = mic;
+      const mimeType = ['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus','audio/webm'].find(t => MediaRecorder.isTypeSupported(t));
+      const rec = new MediaRecorder(mic, { ...(mimeType ? { mimeType } : {}), audioBitsPerSecond: 32000 });
+      recorder.current = rec;
+      const chunks = [];
+      rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      rec.onerror = () => { cleanup(); if (mounted.current) { setStatus('idle'); setError('Neizdevās ierakstīt balsi. Mēģini vēlreiz.'); } };
+      rec.onstop = async () => {
+        cleanup();
+        if (!mounted.current) return;
+        setStatus('processing');
+        try {
+          const audio = new Blob(chunks, { type: rec.mimeType || chunks[0]?.type || 'audio/webm' });
+          if (audio.size > 950 * 1024) throw new Error('Ieraksts ir par garu. Ierunā atbildi īsākos posmos.');
+          const text = await transcribeAudio(interviewId, audio);
+          if (!mounted.current) return;
+          changeRef.current(prev => (prev.trim() ? prev.trim() + ' ' : '') + text);
+          setUsedVoice(true);
+        } catch (err) {
+          if (mounted.current) setError(err.message || 'Neizdevās atpazīt balsi.');
+        } finally { if (mounted.current) setStatus('idle'); }
+      };
+      rec.start();
+      setStatus('recording');
+      timer.current = setTimeout(stop, 90000);
+    } catch (err) {
+      cleanup();
+      if (!mounted.current) return;
+      setStatus('idle');
+      setError(err.name === 'NotAllowedError' ? 'Mikrofona piekļuve ir liegta. Atļauj mikrofonu pārlūka vietnes iestatījumos un mēģini vēlreiz.' : 'Mikrofons nav pieejams. Pārbaudi, vai tas ir pieslēgts.');
+    }
+  };
+  const busy = status !== 'idle';
   return (
     <div className="card mb-4">
       <p className="text-lg font-medium mb-3">{question}</p>
-      <div className="flex gap-3 items-start">
-        <div className="flex-1 relative">
-          <textarea
-            value={displayValue}
-            onChange={(e) => { onChange(e.target.value); setInterim(''); }}
-            placeholder="Ieraksti vai iesaki atbildi..."
-            rows={3}
-            className="w-full bg-navy border border-white/10 rounded-xl px-4 py-3 text-white placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-primary/50 resize-none"
-            aria-label={`Atbilde: ${question}`}
-          />
-          {interim && (
-            <span className="absolute top-1 right-3 text-xs text-primary/60 animate-pulse">
-              klausos...
-            </span>
-          )}
-          <span className="absolute bottom-2 right-3 text-xs text-white/30">
-            {value.length}
-          </span>
-        </div>
-        {SpeechRecognition && (
-          <button
-            type="button"
-            onClick={toggleListen}
-            className={`shrink-0 w-12 h-12 flex items-center justify-center rounded-full transition-colors ${
-              listening
-                ? 'bg-red-500/20 text-red-400 animate-pulse'
-                : 'bg-white/5 text-white/50 hover:text-white hover:bg-white/10'
-            }`}
-            aria-label={listening ? 'Apturēt ierakstu' : 'Runāt atbildi'}
-            title={listening ? 'Apturēt' : 'Mikrofons'}
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="w-6 h-6">
-              <path d="M7 4a3 3 0 0 1 6 0v6a3 3 0 1 1-6 0V4Z" />
-              <path d="M5.5 9.643a.75.75 0 0 0-1.5 0V10c0 3.06 2.29 5.585 5.25 5.954V17.5h-1.5a.75.75 0 0 0 0 1.5h4.5a.75.75 0 0 0 0-1.5h-1.5v-1.546A6.001 6.001 0 0 0 16 10v-.357a.75.75 0 0 0-1.5 0V10a4.5 4.5 0 0 1-9 0v-.357Z" />
-            </svg>
-          </button>
-        )}
+      <textarea value={value} onChange={e => onChange(e.target.value)} placeholder="Ieraksti vai ierunā atbildi..." rows={4} maxLength={2000}
+        className="w-full bg-navy border border-white/10 rounded-xl px-4 py-3 text-white placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-primary/50"
+        aria-label={`Atbilde: ${question}`} />
+      <div className="flex items-center justify-between gap-3 mt-3 flex-wrap">
+        <button type="button" onClick={status === 'recording' ? stop : start}
+          disabled={submitting || status === 'connecting' || status === 'processing'}
+          className={`rounded-xl border px-4 py-3 font-medium disabled:opacity-50 ${status === 'recording' ? 'bg-accent text-white border-accent' : 'bg-white/5 border-white/20'}`}>
+          {status === 'recording' ? '⏹ Apturēt ierakstu' : status === 'processing' ? 'Apstrādā balsi…' : status === 'connecting' ? 'Pieslēdz mikrofonu…' : '🎙 Ierunāt atbildi'}
+        </button>
+        {onSubmit && <button type="button" onClick={() => onSubmit(usedVoice ? 'voice' : 'text')} disabled={submitting || busy || !value.trim()} className="btn-primary disabled:opacity-50">{submitting ? 'Nosūta...' : 'Sūtīt atbildi'}</button>}
       </div>
-      {onSubmit && (
-        <div className="flex justify-end mt-3">
-          <button
-            type="button"
-            onClick={() => onSubmit(listening ? 'voice' : 'text')}
-            disabled={submitting || !value.trim()}
-            className="btn-primary disabled:opacity-50"
-          >
-            {submitting ? 'Nosūta...' : 'Sūtīt atbildi'}
-          </button>
-        </div>
-      )}
+      {status === 'recording' && <p className="text-accent text-sm mt-2" role="status">Ieraksts notiek. Kad esi pabeidzis, nospied „Apturēt ierakstu”.</p>}
+      {status === 'processing' && <p className="text-white/70 text-sm mt-2" role="status">Pārvēršam ierakstu tekstā latviešu valodā…</p>}
+      {error && <p className="text-red-300 text-sm mt-2" role="alert">{error}</p>}
+      <p className="text-white/50 text-xs mt-2">Ieraksti līdz 90 sekundēm vienā reizē. Pēc ieraksta pārbaudi tekstu un nosūti atbildi.</p>
     </div>
   );
 }

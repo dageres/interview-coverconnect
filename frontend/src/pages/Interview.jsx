@@ -289,7 +289,7 @@ export default function Interview() {
               <>
                 <p className="text-sm text-white/60 mb-3">Atbildi uz tik daudziem jautājumiem, cik vēlies, vienā īsā atbildē. Vari arī izlaist tēmu.</p>
                 <div className="mb-3 space-y-2">{shownQuestions.map((q, i) => <p key={i} className="text-white/90">• {q}</p>)}</div>
-                <QuestionCard key={currentTopic} question="Tava atbilde" value={answers[0] || ''} onChange={handleAnswerChange(0)} onSubmit={(source) => handleSubmitAnswer(0, source)} submitting={loading} />
+                <QuestionCard interviewId={interviewId} key={currentTopic} question="Tava atbilde" value={answers[0] || ''} onChange={handleAnswerChange(0)} onSubmit={(source) => handleSubmitAnswer(0, source)} submitting={loading} />
                 <div className="flex flex-wrap gap-4 justify-between">
                   <button disabled={loading} onClick={() => handleSubmitAnswer(0, 'text', true)} className="text-sm text-white/60 hover:text-white">Izlaist tēmu →</button>
                   {answersCount > 0 && <button disabled={loading} onClick={() => setStep('name')} className="text-sm text-accent">Pabeigt interviju</button>}

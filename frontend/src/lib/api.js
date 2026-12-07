@@ -137,3 +137,12 @@ export async function uploadPortrait(id, image) {
   if (!res.ok) throw new Error('Neizdevās augšupielādēt foto. Mēģini vēlreiz vai nosūti to e-pastā.');
   return res.json();
 }
+
+export async function transcribeAudio(id, audio) {
+  const res = await fetch(`${BASE}/interview/${id}/transcribe`, {
+    method: 'POST', headers: { ...resumeHeaders(), 'Content-Type': audio.type || 'audio/webm' }, body: audio,
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || 'Neizdevās apstrādāt balss ierakstu.');
+  return body.transcript;
+}
