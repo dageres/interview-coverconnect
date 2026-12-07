@@ -29,13 +29,41 @@ function buildContext(previousAnswers) {
 
 // Three short prompts per screen; participants choose what to answer.
 const QUESTIONS = {
-  intro: ['Ar ko Tu nodarbojies un kas Tu esi ārpus darba?', 'Kādi trīs vārdi Tevi raksturo?', 'Kas Tevi padara atšķirīgu?'],
-  experience: ['Ar kādu pieredzi vai sasniegumu Tu lepojies?', 'Kur esi dzīvojis, mācījies vai strādājis?', 'Kāds projekts vai negaidīts pavērsiens Tevi ir veidojis?'],
-  did_you_know: ['Ko cilvēki par Tevi nekad neuzminētu?', 'Vai Tev ir neparasts talants, piedzīvojums vai smieklīgs stāsts?', 'Pastāsti vēl kādu pārsteidzošu faktu par sevi!'],
-  ask_me_about: ['Par kurām tēmām Tu varētu runāt stundām?', 'Ar kādu pieredzi vai zināšanām labprāt dalītos?', 'Kas Tevi šobrīd aizrauj?'],
-  superpower: ['Kas Tev padodas dabiski, bet citiem šķiet grūti?', 'Par ko Tevi mēdz uzslavēt?', 'Atceries kādu konkrētu piemēru, kad šī spēja Tev palīdzēja.'],
-  beyond_work: ['Kas Tevi iepriecina ārpus darba — hobiji, ģimene, ceļojumi, sports vai radošums?', 'Kas vai kurš Tevi iedvesmo?', 'Vai Tev ir dzīves moto?'],
-  dreams: ['Ko Tu vēlētos iemācīties, radīt vai piedzīvot?', 'Kādus projektus šobrīd īsteno?', 'Kas ir Tavā sapņu sarakstā?'],
+  "intro": [
+    "Kas Tu esi? Ar ko šobrīd nodarbojies un kāda ir Tava izglītība vai profesionālā pieredze?",
+    "Kas Tevi dzīvē visvairāk aizrauj?",
+    "Kā Tu sevi raksturotu trīs vārdos?"
+  ],
+  "experience": [
+    "Kur esi dzīvojis, mācījies vai strādājis?",
+    "Ar kuru savas dzīves pieredzi vai sasniegumu Tu visvairāk lepojies?",
+    "Vai Tavā dzīvē ir bijis kāds negaidīts pavērsiens vai īpaša pieredze, kas Tevi ir veidojusi?"
+  ],
+  "did_you_know": [
+    "Kas ir tāds, ko vairums cilvēku par Tevi nemaz nenojauš?",
+    "Vai Tev piemīt kāds neparasts talants vai prasme?",
+    "Vai esi piedzīvojis ko neparastu, smieklīgu vai neaizmirstamu, par ko labprāt pastāstītu citiem?"
+  ],
+  "ask_me_about": [
+    "Par ko Tu varētu sarunāties stundām ilgi?",
+    "Kādās tēmās pie Tevis var vērsties pēc padoma?",
+    "Ar kādām zināšanām, prasmēm vai pieredzi Tu labprāt dalītos?"
+  ],
+  "superpower": [
+    "Kas Tev padodas īpaši labi un dabiski?",
+    "Ko citi cilvēki Tevī visbiežāk novērtē?",
+    "Vai vari atcerēties kādu situāciju, kurā šī īpašība vai prasme Tev īpaši noderēja?"
+  ],
+  "beyond_work": [
+    "Kā Tev patīk pavadīt brīvo laiku? Kādi ir Tavi hobiji un intereses?",
+    "Kas Tevi iedvesmo vai dod enerģiju?",
+    "Vai Tev ir kāds dzīves moto vai princips, pēc kura Tu dzīvo?"
+  ],
+  "dreams": [
+    "Vai šobrīd strādā pie kāda sev nozīmīga projekta vai idejas?",
+    "Ko Tu vēlētos iemācīties, radīt vai piedzīvot?",
+    "Kāds ir kāds Tavs lielais sapnis vai vienkārši vēlēšanās, ko gribētu piepildīt?"
+  ]
 };
 export async function generateQuestions(topic) {
   return QUESTIONS[topic] || [];

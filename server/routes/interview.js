@@ -162,7 +162,12 @@ router.get('/:id', (req, res) => {
   const allTopicsCovered = currentTopic === TOPIC_KEYS.at(-1) && lastQuestions.length === 0;
   const progress = allTopicsCovered ? 100 : Math.round(Math.max(0, TOPIC_KEYS.indexOf(currentTopic)) / TOPICS.length * 100);
 
+  const draft = interview.status === 'content_ready' ? db.prepare('SELECT * FROM profiles WHERE interview_id = ?').get(id) : null;
+  const profile = draft ? { ...draft } : null;
+  if (profile) for (const key of ['did_you_know','ask_me_about','experience','life_at_glance','dreams','inspirations']) { try { profile[key] = JSON.parse(profile[key] || '[]'); } catch { profile[key] = []; } }
   res.json({
+    profile,
+    originalAnswers: answers.map(({ topic, question, answer }) => ({ topic, question, answer })),
     id: interview.id,
     participantName: interview.participant_name,
     status: interview.status,
@@ -261,7 +266,7 @@ router.post('/:id/generate', async (req, res) => {
     db.prepare("UPDATE interviews SET status = 'content_ready', updated_at = datetime('now') WHERE id = ?").run(id);
 
     if (interview.portrait) db.prepare('UPDATE profiles SET photo_url = ? WHERE interview_id = ?').run(interview.portrait, id);
-    res.json({ profile: { ...profile, photo_url: interview.portrait || null } });
+    res.json({ profile: { ...profile, photo_url: interview.portrait || null }, originalAnswers: answers.map(({ topic, question, answer }) => ({ topic, question, answer })) });
   } catch (err) {
     console.error('Error generating profile:', err.message);
     res.status(500).json({ error: 'Failed to generate profile' });

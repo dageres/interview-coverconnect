@@ -14,13 +14,13 @@ import {
 
 const TOPIC_KEYS = ['intro', 'experience', 'did_you_know', 'ask_me_about', 'superpower', 'beyond_work', 'dreams'];
 const TOPIC_LABELS = {
-  intro: 'Iepazīšanās',
-  experience: 'Pieredze un sasniegumi',
-  did_you_know: 'Vai tu zināji?',
+  intro: 'Iepazīsimies!',
+  experience: 'Tavs līdzšinējais ceļš',
+  did_you_know: 'Vai Tu zināji?',
   ask_me_about: 'Pajautā man par...',
-  superpower: 'Superspēja',
+  superpower: 'Tava superspēja',
   beyond_work: 'Dzīve ārpus darba',
-  dreams: 'Sapņi',
+  dreams: 'Sapņi, ieceres un vēlmes',
 };
 
 export default function Interview() {
@@ -30,6 +30,7 @@ export default function Interview() {
   const [step, setStep] = useState('intro'); // 'intro' | 'questions' | 'name' | 'generating' | 'review' | 'done'
   const [name, setName] = useState('');
   const [answersCount, setAnswersCount] = useState(0);
+  const [originalAnswers, setOriginalAnswers] = useState([]);
   const [portrait, setPortrait] = useState(null);
   const [photoPreview, setPhotoPreview] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
@@ -63,6 +64,7 @@ export default function Interview() {
         setInterviewId(id);
         setName(data.participantName || '');
         setAnswersCount(data.answersCount || 0);
+        setOriginalAnswers(data.originalAnswers || []);
         setCurrentTopic(data.currentTopic);
         setProgress(data.progress);
         setAllTopicsCovered(data.allTopicsCovered);
@@ -70,6 +72,9 @@ export default function Interview() {
 
         if (data.status === 'approved' || data.status === 'published') {
           setStep('done');
+        } else if (data.status === 'content_ready' && data.profile) {
+          setProfile(data.profile);
+          setStep('review');
         } else if (data.status === 'content_ready') {
           setStep('name');
         } else {
@@ -161,7 +166,12 @@ export default function Interview() {
       const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.8));
       if (!blob || blob.size > 1024 * 1024) throw new Error('Neizdevās sagatavot foto.');
       setPortrait(blob);
-      setPhotoPreview(canvas.toDataURL('image/jpeg', 0.8));
+      const preview = canvas.toDataURL('image/jpeg', 0.8);
+      setPhotoPreview(preview);
+      if (step === 'review') {
+        await uploadPortrait(interviewId, blob);
+        setProfile(prev => ({ ...prev, photo_url: preview }));
+      }
     } catch (err) { setError(err.message || 'Izvēlies JPG vai PNG foto.'); }
     finally { setPhotoBusy(false); }
   };
@@ -176,6 +186,7 @@ export default function Interview() {
       if (portrait) await uploadPortrait(interviewId, portrait);
       const data = await generateProfile(interviewId, name.trim());
       setProfile(data.profile);
+      setOriginalAnswers(data.originalAnswers || []);
       setStep('review');
     } catch (err) {
       setError(err.message);
@@ -201,6 +212,7 @@ export default function Interview() {
     }
   };
 
+  const hasProfileContent = profile && ['intro','motto','did_you_know','ask_me_about','superpower_title','superpower_description','experience','life_at_glance','dreams','inspirations'].some(key => Array.isArray(profile[key]) ? profile[key].some(item => typeof item === 'string' ? item.trim() : item?.title?.trim() || item?.description?.trim()) : profile[key]?.trim());
   const topicIndex = Math.max(0, TOPIC_KEYS.indexOf(currentTopic));
   const topicLabel = TOPIC_LABELS[currentTopic] || '';
   // Resumed interviews have no stored questions; offer one open prompt for the current topic.
@@ -238,7 +250,7 @@ export default function Interview() {
         {step === 'intro' && (
           <div className="max-w-md mx-auto text-center">
             <h1 className="text-3xl font-bold mb-2">Sveiki!</h1>
-            <p className="text-white/60 mb-8">Aptuveni 5 minūtes. Atbildi ar tekstu vai balsi, tikai uz jautājumiem, kas Tev šķiet interesanti.</p>
+            <p className="text-white/60 mb-8">Šī ir īsa, aptuveni 5 minūšu intervija, kas palīdzēs izveidot Tavu personīgo StartSchool Human Map. Atbildi brīvi, ar tekstu vai balsi. Nav pareizu vai nepareizu atbilžu, un Tev nav jāatbild uz visiem jautājumiem. Esi Tu pats!</p>
             <button
               onClick={handleStart}
               disabled={loading}
@@ -354,6 +366,12 @@ export default function Interview() {
             <div className="card mb-6">
               {profile.photo_url && <img src={profile.photo_url} alt="Tavs portrets" className="w-24 h-24 rounded-xl object-cover mb-3" />}
               <h3 className="text-xl font-bold mb-1">{profile.name}</h3>
+              <div className="border border-white/10 rounded-xl p-4 my-4">
+                <label className="block font-medium mb-2">Portreta foto (nav obligāts)</label>
+                <input type="file" accept="image/*" onChange={handlePhoto} disabled={loading || photoBusy} className="w-full text-sm mb-2" />
+                <p className="text-sm text-white/70">Vari pievienot foto šeit vai vēlāk nosūtīt uz <a className="text-primary underline" href="mailto:sintija.markus@startschool.org">sintija.markus@startschool.org</a>, norādot savu vārdu.</p>
+              </div>
+              {!hasProfileContent && <p className="rounded-xl bg-accent/10 border border-accent/30 p-4 mb-4 text-white">Atbildes ir saglabātas, bet no tām neizdevās izveidot saturīgu profilu. Pārskati atbildes zemāk un papildini profila laukus angļu valodā.</p>}
               <p className="text-sm text-white/60 mb-4">Pārbaudi faktus, papildini vai izdzēs jebkuru informāciju, kuru nevēlies publicēt.</p>
               {[
                 ['intro', 'Name & Intro'], ['motto', 'My Motto'], ['did_you_know', '01 / Did You Know?'], ['ask_me_about', '02 / Ask Me About…'],
@@ -365,7 +383,7 @@ export default function Interview() {
                 const display = field === 'experience' ? (value || []).map(x => x.title + ': ' + x.description).join('\n') : isList ? value.join('\n') : value || '';
                 return <label key={field} className="block mb-4">
                   <span className="text-sm text-primary font-semibold">{label}</span>
-                  <textarea rows={isList ? 3 : 2} value={display} onChange={e => {
+                  <textarea rows={isList ? 3 : 2} value={display} placeholder="Nav informācijas — vari papildināt" onChange={e => {
                     const text = e.target.value;
                     setProfile(prev => ({ ...prev, [field]: field === 'experience' ? text.split('\n').map(line => {const i = line.indexOf(':'); return i < 0 ? {title: line, description: ''} : {title: line.slice(0, i), description: line.slice(i + 1).trim()};}) : isList ? text.split('\n') : text }));
                   }} className="w-full bg-navy border border-white/10 rounded-xl px-3 py-2 mt-1 text-white text-sm" />
@@ -373,8 +391,13 @@ export default function Interview() {
               })}
             </div>
 
+            <div className="card mb-6">
+              <h3 className="text-xl font-bold mb-2">Tavas sākotnējās atbildes</h3>
+              <p className="text-white/60 text-sm mb-4">Šīs ir saglabātās intervijas atbildes latviešu valodā. Tās nav daļa no publiskā plakāta.</p>
+              {originalAnswers.length ? originalAnswers.map((item, index) => <div key={index} className="border-b border-white/10 py-3 last:border-0"><p className="text-primary font-semibold text-sm mb-1">{TOPIC_LABELS[item.topic] || item.topic}</p><p className="text-white whitespace-pre-wrap">{item.answer}</p></div>) : <p className="text-white/60">Nav saglabātu atbilžu.</p>}
+            </div>
             <div className="flex gap-4 justify-center">
-              <button onClick={handleApprove} disabled={loading} className="btn-accent disabled:opacity-50">
+              <button onClick={handleApprove} disabled={loading || photoBusy || !hasProfileContent} className="btn-accent disabled:opacity-50">
                 {loading ? 'Apstiprina...' : 'Apstiprināt profilu'}
               </button>
             </div>
