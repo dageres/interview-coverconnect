@@ -78,11 +78,11 @@ export function generateProfile(id, participantName) {
   });
 }
 
-export function approveProfile(id, profile) {
+export function approveProfile(id, profile, photoLater) {
   return request(`/interview/${id}/approve`, {
     method: 'POST',
     headers: resumeHeaders(),
-    body: JSON.stringify({ profile }),
+    body: JSON.stringify({ profile, photoLater }),
   });
 }
 
@@ -138,8 +138,8 @@ export async function uploadPortrait(id, image) {
   return res.json();
 }
 
-export async function transcribeAudio(id, audio) {
-  const res = await fetch(`${BASE}/interview/${id}/transcribe`, {
+export async function transcribeAudio(id, audio, language = 'lv') {
+  const res = await fetch(`${BASE}/interview/${id}/transcribe?language=${language === 'en' ? 'en' : 'lv'}`, {
     method: 'POST', headers: { ...resumeHeaders(), 'Content-Type': audio.type || 'audio/webm' }, body: audio,
   });
   const body = await res.json().catch(() => ({}));

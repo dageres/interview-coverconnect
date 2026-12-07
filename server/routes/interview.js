@@ -194,7 +194,8 @@ router.post('/:id/transcribe', raw({ type: 'audio/*', limit: '950kb' }), async (
   const type = (req.get('content-type') || '').split(';')[0];
   if (!['audio/webm','audio/ogg','audio/mp4','audio/wav','audio/x-wav','audio/mpeg','audio/aac'].includes(type)) return res.status(400).json({ error: 'Neatbalstīts audio formāts.' });
   try {
-    const response = await fetch('https://api.deepgram.com/v1/listen?model=nova-2&language=lv&smart_format=true', {
+    const language = req.query.language === 'en' ? 'en' : 'lv';
+    const response = await fetch('https://api.deepgram.com/v1/listen?model=nova-2&language=' + language + '&smart_format=true', {
       method: 'POST',
       headers: { Authorization: 'Token ' + process.env.DEEPGRAM_API_KEY, 'Content-Type': type },
       body: req.body,
@@ -318,6 +319,8 @@ router.post('/:id/approve', async (req, res) => {
     return res.status(400).json({ error: 'Profile must be in content_ready state to approve' });
   }
 
+  const existingProfile = db.prepare('SELECT photo_url FROM profiles WHERE interview_id = ?').get(id);
+  if (!existingProfile?.photo_url && req.body?.photoLater !== true) return res.status(400).json({ error: 'Pievieno portreta foto vai apstiprini, ka nosūtīsi to e-pastā vēlāk.' });
   const edited = req.body?.profile;
   if (edited && typeof edited === 'object') {
     const strings = ['intro', 'motto', 'superpower_title', 'superpower_description'];

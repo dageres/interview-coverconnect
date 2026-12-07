@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { transcribeAudio } from '../lib/api';
 
-export default function QuestionCard({ question, value, onChange, onSubmit, submitting, interviewId }) {
+export default function QuestionCard({ question, value, onChange, onSubmit, submitting, interviewId, voiceLanguage = 'lv', onVoiceLanguageChange }) {
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState('');
   const [usedVoice, setUsedVoice] = useState(false);
@@ -54,7 +54,7 @@ export default function QuestionCard({ question, value, onChange, onSubmit, subm
         try {
           const audio = new Blob(chunks, { type: rec.mimeType || chunks[0]?.type || 'audio/webm' });
           if (audio.size > 950 * 1024) throw new Error('Ieraksts ir par garu. Ierunā atbildi īsākos posmos.');
-          const text = await transcribeAudio(interviewId, audio);
+          const text = await transcribeAudio(interviewId, audio, voiceLanguage);
           if (!mounted.current) return;
           changeRef.current(prev => (prev.trim() ? prev.trim() + ' ' : '') + text);
           setUsedVoice(true);
@@ -76,9 +76,14 @@ export default function QuestionCard({ question, value, onChange, onSubmit, subm
   return (
     <div className="card mb-4">
       <p className="text-lg font-medium mb-3">{question}</p>
-      <textarea value={value} onChange={e => onChange(e.target.value)} placeholder="Ieraksti vai ierunā atbildi..." rows={4} maxLength={2000}
+      <textarea value={value} onChange={e => onChange(e.target.value)} placeholder="Ieraksti vai ierunā atbildi latviski vai angliski..." rows={4} maxLength={2000}
         className="w-full bg-navy border border-white/10 rounded-xl px-4 py-3 text-white placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-primary/50"
         aria-label={`Atbilde: ${question}`} />
+      <label className="flex items-center gap-2 text-sm text-white/70 mt-3">Balss valoda
+        <select value={voiceLanguage} disabled={busy || submitting} onChange={e => onVoiceLanguageChange?.(e.target.value)} className="bg-navy border border-white/20 rounded-lg p-2 text-white">
+          <option value="lv">Latviešu</option><option value="en">English</option>
+        </select>
+      </label>
       <div className="flex items-center justify-between gap-3 mt-3 flex-wrap">
         <button type="button" onClick={status === 'recording' ? stop : start}
           disabled={submitting || status === 'connecting' || status === 'processing'}
@@ -88,7 +93,7 @@ export default function QuestionCard({ question, value, onChange, onSubmit, subm
         {onSubmit && <button type="button" onClick={() => onSubmit(usedVoice ? 'voice' : 'text')} disabled={submitting || busy || !value.trim()} className="btn-primary disabled:opacity-50">{submitting ? 'Nosūta...' : 'Sūtīt atbildi'}</button>}
       </div>
       {status === 'recording' && <p className="text-accent text-sm mt-2" role="status">Ieraksts notiek. Kad esi pabeidzis, nospied „Apturēt ierakstu”.</p>}
-      {status === 'processing' && <p className="text-white/70 text-sm mt-2" role="status">Pārvēršam ierakstu tekstā latviešu valodā…</p>}
+      {status === 'processing' && <p className="text-white/70 text-sm mt-2" role="status">Pārvēršam ierakstu tekstā…</p>}
       {error && <p className="text-red-300 text-sm mt-2" role="alert">{error}</p>}
       <p className="text-white/50 text-xs mt-2">Ieraksti līdz 90 sekundēm vienā reizē. Pēc ieraksta pārbaudi tekstu un nosūti atbildi.</p>
     </div>

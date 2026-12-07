@@ -32,6 +32,8 @@ export default function Interview() {
   const [answersCount, setAnswersCount] = useState(0);
   const [originalAnswers, setOriginalAnswers] = useState([]);
   const [portrait, setPortrait] = useState(null);
+  const [photoLater, setPhotoLater] = useState(false);
+  const [voiceLanguage, setVoiceLanguage] = useState('lv');
   const [photoPreview, setPhotoPreview] = useState('');
   const [photoBusy, setPhotoBusy] = useState(false);
   const [interviewId, setInterviewId] = useState(null);
@@ -166,6 +168,7 @@ export default function Interview() {
       const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.8));
       if (!blob || blob.size > 1024 * 1024) throw new Error('Neizdevās sagatavot foto.');
       setPortrait(blob);
+      setPhotoLater(false);
       const preview = canvas.toDataURL('image/jpeg', 0.8);
       setPhotoPreview(preview);
       if (step === 'review') {
@@ -178,7 +181,7 @@ export default function Interview() {
 
   const handleGenerate = async (e) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || (!portrait && !photoLater && !photoPreview)) return;
     setStep('generating');
     setLoading(true);
     setError(null);
@@ -202,7 +205,7 @@ export default function Interview() {
     try {
       const { photo_url, name, ...editable } = profile;
       for (const k of Object.keys(editable)) if (Array.isArray(editable[k]) && k !== 'experience') editable[k] = editable[k].filter(x => x.trim());
-      await approveProfile(interviewId, editable);
+      await approveProfile(interviewId, editable, photoLater);
       clearStoredInterview();
       setStep('done');
     } catch (err) {
@@ -250,7 +253,7 @@ export default function Interview() {
         {step === 'intro' && (
           <div className="max-w-md mx-auto text-center">
             <h1 className="text-3xl font-bold mb-2">Sveiki!</h1>
-            <p className="text-white/60 mb-8">Šī ir īsa, aptuveni 5 minūšu intervija, kas palīdzēs izveidot Tavu personīgo StartSchool Human Map. Atbildi brīvi, ar tekstu vai balsi. Nav pareizu vai nepareizu atbilžu, un Tev nav jāatbild uz visiem jautājumiem. Esi Tu pats!</p>
+            <p className="text-white/60 mb-8">Šī ir īsa, aptuveni 5 minūšu intervija, kas palīdzēs izveidot Tavu personīgo StartSchool Human Map. Atbildi brīvi, latviski vai angliski — ar tekstu vai balsi. Nav pareizu vai nepareizu atbilžu, un Tev nav jāatbild uz visiem jautājumiem. Esi Tu pats!</p>
             <button
               onClick={handleStart}
               disabled={loading}
@@ -287,9 +290,9 @@ export default function Interview() {
               </div>
             ) : (
               <>
-                <p className="text-sm text-white/60 mb-3">Atbildi uz tik daudziem jautājumiem, cik vēlies, vienā īsā atbildē. Vari arī izlaist tēmu.</p>
+                <p className="text-sm text-white/60 mb-3">Atbildi latviski vai angliski uz tik daudziem jautājumiem, cik vēlies, vienā īsā atbildē. Vari arī izlaist tēmu.</p>
                 <div className="mb-3 space-y-2">{shownQuestions.map((q, i) => <p key={i} className="text-white/90">• {q}</p>)}</div>
-                <QuestionCard interviewId={interviewId} key={currentTopic} question="Tava atbilde" value={answers[0] || ''} onChange={handleAnswerChange(0)} onSubmit={(source) => handleSubmitAnswer(0, source)} submitting={loading} />
+                <QuestionCard voiceLanguage={voiceLanguage} onVoiceLanguageChange={setVoiceLanguage} interviewId={interviewId} key={currentTopic} question="Tava atbilde" value={answers[0] || ''} onChange={handleAnswerChange(0)} onSubmit={(source) => handleSubmitAnswer(0, source)} submitting={loading} />
                 <div className="flex flex-wrap gap-4 justify-between">
                   <button disabled={loading} onClick={() => handleSubmitAnswer(0, 'text', true)} className="text-sm text-white/60 hover:text-white">Izlaist tēmu →</button>
                   {answersCount > 0 && <button disabled={loading} onClick={() => setStep('name')} className="text-sm text-accent">Pabeigt interviju</button>}
@@ -303,7 +306,7 @@ export default function Interview() {
         {step === 'name' && (
           <div className="max-w-md mx-auto text-center">
             <h1 className="text-3xl font-bold mb-2">Gandrīz gatavs!</h1>
-            <p className="text-white/60 mb-8">Ievadi vārdu un, ja vēlies, pievieno portreta foto.</p>
+            <p className="text-white/60 mb-8">Ievadi savu vārdu un pievieno portreta foto. Tas nepieciešams Human Map plakātam.</p>
             <form onSubmit={handleGenerate}>
               <input
                 type="text"
@@ -316,15 +319,16 @@ export default function Interview() {
                 aria-label="Tavs vārds"
               />
               <div className="card text-left mb-4">
-                <label className="block font-semibold mb-2">Portreta foto (nav obligāts)</label>
+                <label className="block font-semibold mb-2">Portreta foto (obligāts)</label>
                 {photoPreview && <img src={photoPreview} alt="Tavs portrets" className="w-24 h-24 rounded-xl object-cover mb-3" />}
                 <input type="file" accept="image/*" onChange={handlePhoto} disabled={photoBusy || loading} className="w-full text-sm mb-3" aria-label="Augšupielādēt portreta foto" />
                 {photoPreview && <button type="button" className="text-sm text-white/60 mb-2" onClick={() => { setPortrait(null); setPhotoPreview(''); }}>Noņemt foto</button>}
                 <p className="text-xs text-white/60">Nav foto? Vari to vēlāk nosūtīt uz <a className="text-primary" href="mailto:sintija.markus@startschool.org">sintija.markus@startschool.org</a>, norādot savu vārdu.</p>
+                {!portrait && <label className="flex items-start gap-2 mt-3 text-sm text-white/90"><input type="checkbox" checked={photoLater} onChange={e => setPhotoLater(e.target.checked)} className="mt-1" />Portreta foto nosūtīšu vēlāk uz e-pastu.</label>}
               </div>
               <button
                 type="submit"
-                disabled={loading || photoBusy || !name.trim()}
+                disabled={loading || photoBusy || !name.trim() || (!portrait && !photoLater && !photoPreview)}
                 className="btn-primary w-full disabled:opacity-50"
               >
                 Izveidot profilu
@@ -367,9 +371,10 @@ export default function Interview() {
               {profile.photo_url && <img src={profile.photo_url} alt="Tavs portrets" className="w-24 h-24 rounded-xl object-cover mb-3" />}
               <h3 className="text-xl font-bold mb-1">{profile.name}</h3>
               <div className="border border-white/10 rounded-xl p-4 my-4">
-                <label className="block font-medium mb-2">Portreta foto (nav obligāts)</label>
+                <label className="block font-medium mb-2">Portreta foto (obligāts)</label>
                 <input type="file" accept="image/*" onChange={handlePhoto} disabled={loading || photoBusy} className="w-full text-sm mb-2" />
                 <p className="text-sm text-white/70">Vari pievienot foto šeit vai vēlāk nosūtīt uz <a className="text-primary underline" href="mailto:sintija.markus@startschool.org">sintija.markus@startschool.org</a>, norādot savu vārdu.</p>
+                {!profile.photo_url && <label className="flex items-start gap-2 mt-3 text-sm text-white/90"><input type="checkbox" checked={photoLater} onChange={e => setPhotoLater(e.target.checked)} className="mt-1" />Portreta foto nosūtīšu vēlāk uz e-pastu.</label>}
               </div>
               {!hasProfileContent && <p className="rounded-xl bg-accent/10 border border-accent/30 p-4 mb-4 text-white">Atbildes ir saglabātas, bet no tām neizdevās izveidot saturīgu profilu. Pārskati atbildes zemāk un papildini profila laukus angļu valodā.</p>}
               <p className="text-sm text-white/60 mb-4">Pārbaudi faktus, papildini vai izdzēs jebkuru informāciju, kuru nevēlies publicēt.</p>
@@ -393,11 +398,11 @@ export default function Interview() {
 
             <div className="card mb-6">
               <h3 className="text-xl font-bold mb-2">Tavas sākotnējās atbildes</h3>
-              <p className="text-white/60 text-sm mb-4">Šīs ir saglabātās intervijas atbildes latviešu valodā. Tās nav daļa no publiskā plakāta.</p>
+              <p className="text-white/60 text-sm mb-4">Šīs ir saglabātās intervijas atbildes. Tās nav daļa no publiskā plakāta.</p>
               {originalAnswers.length ? originalAnswers.map((item, index) => <div key={index} className="border-b border-white/10 py-3 last:border-0"><p className="text-primary font-semibold text-sm mb-1">{TOPIC_LABELS[item.topic] || item.topic}</p><p className="text-white whitespace-pre-wrap">{item.answer}</p></div>) : <p className="text-white/60">Nav saglabātu atbilžu.</p>}
             </div>
             <div className="flex gap-4 justify-center">
-              <button onClick={handleApprove} disabled={loading || photoBusy || !hasProfileContent} className="btn-accent disabled:opacity-50">
+              <button onClick={handleApprove} disabled={loading || photoBusy || !hasProfileContent || (!profile.photo_url && !photoLater)} className="btn-accent disabled:opacity-50">
                 {loading ? 'Apstiprina...' : 'Apstiprināt profilu'}
               </button>
             </div>
