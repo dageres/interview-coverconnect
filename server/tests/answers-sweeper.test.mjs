@@ -67,14 +67,18 @@ addInterview('done-before', 'Dan', 'approved', '-5 hours');
 addAnswer('done-before', 'Q1', 'old', '-5 hours');
 db.prepare(`UPDATE interviews SET answers_emailed_at = datetime('now', '-4 hours') WHERE id = 'done-before'`).run();
 addInterview('no-answers', 'Eve', 'in_progress', '-5 hours');
+addInterview('just-finished', 'Fay', 'content_ready', '-8 minutes');
+addAnswer('just-finished', 'Q1', 'Fay fresh answer', '-6 minutes');
+db.prepare(`INSERT INTO profiles (interview_id, name, intro) VALUES ('just-finished', 'Fay', 'Intro')`).run();
 
 const r1 = await sweepAnswers({ log: { log() {}, error: console.error } });
-ok(r1.sent === 2, `first sweep sent ${r1.sent} (want 2: idle unfinished + finished)`);
+ok(r1.sent === 3, `first sweep sent ${r1.sent} (want 3: idle unfinished + finished + just finished)`);
+ok(mails.map(decoded).some((b) => /Fay fresh answer/.test(b)), 'just-finished interview is sent without waiting for idle');
 ok(mails.every((m) => m.rcpt.some((r) => r.includes('sintija.markus@startschool.org'))), 'all mail goes to sintija.markus@startschool.org');
 const anna = mails.find((m) => /Anna/.test(m.body));
 ok(anna && /unfinished/i.test(anna.body) && /Programm/.test(anna.body) && /Kas tu esi/.test(anna.body), 'unfinished email carries every question and answer');
 ok(anna && !/Esmu Anna <b>/.test(anna.body.split('Content-Type: text/html')[1] || ''), 'answers are HTML-escaped in the html part');
-const decoded = (m) => m.body + m.body.split(/\n\n/).map((p) => { try { return Buffer.from(p.replace(/\s+/g, ""), "base64").toString("utf8"); } catch { return ""; } }).join("\n");
+function decoded(m) { return m.body + m.body.split(/\n\n/).map((p) => { try { return Buffer.from(p.replace(/\s+/g, ""), "base64").toString("utf8"); } catch { return ""; } }).join("\n"); }
 const clara = mails.map(decoded).find((b) => /Clara answer/.test(b));
 ok(clara && /ALL ANSWERS/.test(clara) && /Clara answer/.test(clara), 'finished interview gets profile email with all answers');
 ok(!mails.some((m) => /Bruno|Dan|Eve/.test(m.body)), 'active, already-emailed and empty interviews are not sent');

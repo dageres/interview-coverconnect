@@ -1,8 +1,8 @@
 // Makes sure every answer reaches StartSchool (sintija.markus@startschool.org).
 //
 // Every SWEEP_EVERY_MS, finds interviews whose latest answers have not been
-// emailed yet and that have been quiet for IDLE_MINUTES (so we do not email
-// someone mid-interview). If a profile exists it sends the profile email with
+// emailed yet: finished ones (profile exists) right away, unfinished ones once
+// quiet for IDLE_MINUTES (so we do not email someone mid-interview). If a profile exists it sends the profile email with
 // all answers, otherwise an "unfinished" email with the answers so far.
 // interviews.answers_emailed_at records the last successful send, so a
 // participant who comes back and answers more gets emailed again.
@@ -19,7 +19,11 @@ const pendingSql = `
   JOIN answers a ON a.interview_id = i.id
   GROUP BY i.id
   HAVING (i.answers_emailed_at IS NULL OR MAX(a.created_at) > i.answers_emailed_at)
-     AND MAX(COALESCE(i.updated_at, i.created_at), MAX(a.created_at)) <= datetime('now', ?)
+     AND (
+       -- finished (profile exists): send now; unfinished: wait until idle
+       EXISTS (SELECT 1 FROM profiles p WHERE p.interview_id = i.id)
+       OR MAX(COALESCE(i.updated_at, i.created_at), MAX(a.created_at)) <= datetime('now', ?)
+     )
   ORDER BY i.created_at
 `;
 
