@@ -66,7 +66,7 @@ ok(parse(await rpc(tok.access_token, init)).result?.serverInfo?.name === "interv
 const names = (s) => (parse(s).result?.tools || []).map((t) => t.name);
 const ro = names(await rpc(tok.access_token, { jsonrpc: "2.0", id: 2, method: "tools/list" }));
 const wantRO = process.env.EXPECT_OAUTH_READONLY === "1";
-ok(wantRO ? ro.length === 5 && !ro.some((n) => /update|publish|delete/.test(n)) : ro.length === 8, `OAuth tools (${wantRO ? "read-only" : "full"}): ` + ro.join(", "));
+ok(wantRO ? ro.length === 5 && !ro.some((n) => /update|publish|delete/.test(n)) : ro.length >= 8, `OAuth tools (${wantRO ? "read-only" : "full"}): ` + ro.join(", "));
 const del = parse(await rpc(tok.access_token, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "delete_profile", arguments: { profile_id: 999999 } } }));
 // profile 999999 does not exist: full access answers "Profile not found", read-only refuses the tool.
 ok(!JSON.stringify(del).includes('"success":true') && (wantRO ? (del.error || del.result?.isError) : JSON.stringify(del).includes("Profile not found")), wantRO ? "OAuth cannot call delete_profile" : "OAuth reaches delete_profile (no-op on missing id)");
@@ -74,7 +74,7 @@ const stats = await rpc(tok.access_token, { jsonrpc: "2.0", id: 4, method: "tool
 ok(/total_interviews/.test(stats), "get_stats with OAuth token");
 if (STATIC) {
   const full = names(await rpc(STATIC, { jsonrpc: "2.0", id: 2, method: "tools/list" }));
-  ok(full.length === 8, "static token sees all tools: " + full.length);
+  ok(full.length >= 8, "static token sees all tools: " + full.length);
 }
 
 const rf = await j(await tokReq({ grant_type: "refresh_token", refresh_token: tok.refresh_token, client_id: reg.client_id }));

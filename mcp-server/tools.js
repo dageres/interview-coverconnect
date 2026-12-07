@@ -5,6 +5,7 @@ import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import { existsSync } from "fs";
 import { z } from "zod";
+import { registerRepoTools } from "./repo-tools.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -448,6 +449,9 @@ server.resource(
     });
   }
 );
+
+// GitHub repo tools (website code) for full-access callers only.
+if (!readOnly) registerRepoTools(server);
 
 return server;
 }
