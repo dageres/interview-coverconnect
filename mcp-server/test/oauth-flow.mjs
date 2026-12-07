@@ -65,9 +65,11 @@ const init = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVe
 ok(parse(await rpc(tok.access_token, init)).result?.serverInfo?.name === "interview-admin", "initialize with OAuth token");
 const names = (s) => (parse(s).result?.tools || []).map((t) => t.name);
 const ro = names(await rpc(tok.access_token, { jsonrpc: "2.0", id: 2, method: "tools/list" }));
-ok(ro.length === 5 && !ro.some((n) => /update|publish|delete/.test(n)), "OAuth sees read tools only: " + ro.join(", "));
+const wantRO = process.env.EXPECT_OAUTH_READONLY === "1";
+ok(wantRO ? ro.length === 5 && !ro.some((n) => /update|publish|delete/.test(n)) : ro.length === 8, `OAuth tools (${wantRO ? "read-only" : "full"}): ` + ro.join(", "));
 const del = parse(await rpc(tok.access_token, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "delete_profile", arguments: { profile_id: 999999 } } }));
-ok(!JSON.stringify(del).includes('"success":true') && (del.error || del.result?.isError), "OAuth cannot call delete_profile");
+// profile 999999 does not exist: full access answers "Profile not found", read-only refuses the tool.
+ok(!JSON.stringify(del).includes('"success":true') && (wantRO ? (del.error || del.result?.isError) : JSON.stringify(del).includes("Profile not found")), wantRO ? "OAuth cannot call delete_profile" : "OAuth reaches delete_profile (no-op on missing id)");
 const stats = await rpc(tok.access_token, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "get_stats", arguments: {} } });
 ok(/total_interviews/.test(stats), "get_stats with OAuth token");
 if (STATIC) {

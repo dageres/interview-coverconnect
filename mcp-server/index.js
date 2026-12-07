@@ -6,7 +6,7 @@ import { createServer } from "./tools.js";
 //   --http           — public, behind nginx at https://interview.coverconnect.co
 //     /mcp            Streamable HTTP (ChatGPT browser connectors), OAuth sign-in
 //     /sse + /messages legacy SSE (CrewAI), static MCP_TOKEN or OAuth
-//   Static MCP_TOKEN  -> all tools. OAuth token ("read" scope) -> read-only tools.
+//   Static MCP_TOKEN  -> all tools. OAuth (ChatGPT) -> all tools, unless MCP_OAUTH_READONLY=1.
 
 async function startHttp() {
   const express = (await import("express")).default;
@@ -34,7 +34,7 @@ async function startHttp() {
       issuerUrl,
       resourceServerUrl: resourceUrl,
       scopesSupported: OAUTH_SCOPES,
-      resourceName: "StartSchool Human Map (read-only)",
+      resourceName: "StartSchool Human Map",
       // SDK default expires client secrets after 30 days, which would break refresh.
       clientRegistrationOptions: { clientSecretExpirySeconds: 0 },
     })
@@ -45,11 +45,12 @@ async function startHttp() {
       resource: resourceUrl.href,
       authorization_servers: [issuerUrl.href],
       scopes_supported: OAUTH_SCOPES,
-      resource_name: "StartSchool Human Map (read-only)",
+      resource_name: "StartSchool Human Map",
     });
   });
   app.use(approveRouter);
 
+  const oauthReadOnly = process.env.MCP_OAUTH_READONLY === "1";
   const oauthAuth = requireBearerAuth({ verifier: provider, requiredScopes: ["read"], resourceMetadataUrl });
   const hash = (s) => createHash("sha256").update(String(s)).digest();
   // Static token -> full access; anything else goes through OAuth.
@@ -62,7 +63,7 @@ async function startHttp() {
     }
     oauthAuth(req, res, (err) => {
       if (err) return next(err);
-      req.mcpReadOnly = true;
+      req.mcpReadOnly = oauthReadOnly;
       req.mcpPrincipal = `oauth:${req.auth?.clientId}`;
       next();
     });

@@ -5,7 +5,7 @@
 //
 // Clients and tokens live in mcp-server/oauth.db. Tokens are stored only as
 // SHA-256 hashes. OAuth tokens carry the "read" scope: they reach only the
-// read-only tools.
+// all tools (read and write) unless MCP_OAUTH_READONLY=1.
 
 import Database from "better-sqlite3";
 import express from "express";
@@ -142,7 +142,7 @@ button{margin-top:1rem;width:100%;padding:.7rem;font-size:1rem;border:0;border-r
 .err{color:#9a3412}.muted{color:#666;font-size:.85rem}
 </style></head><body><main>
 <h1>Connect to StartSchool Human Map</h1>
-<p><b>${escapeHtml(clientName)}</b> wants <b>read-only</b> access to interviews and profiles.</p>
+<p><b>${escapeHtml(clientName)}</b> wants <b>full access</b> to interviews and profiles: read, edit, publish and delete.</p>
 <p>After approval the access goes to <b>${escapeHtml(redirectHost)}</b>. Only approve if you started this connection there yourself.</p>
 ${error ? `<p class="err">${escapeHtml(error)}</p>` : ""}
 <form method="post" action="/oauth/approve">
