@@ -276,7 +276,8 @@ router.post('/:id/generate', async (req, res) => {
     const savedProfile = db.prepare('SELECT * FROM profiles WHERE interview_id = ?').get(id);
 
     try {
-      await sendProfileEmail(savedProfile || { ...profile, id: 0 }, id);
+      const sent = await sendProfileEmail(savedProfile || { ...profile, id: 0 }, id, answers);
+      if (sent) db.prepare("UPDATE interviews SET answers_emailed_at = datetime('now') WHERE id = ?").run(id);
     } catch (emailErr) {
       console.error('Failed to send profile email:', emailErr.message);
     }

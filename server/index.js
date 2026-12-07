@@ -9,6 +9,7 @@ import profileRoutes from './routes/profiles.js';
 import adminRoutes from './routes/admin.js';
 
 import './db.js';
+import { startAnswersSweeper } from './services/answers-sweeper.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -52,4 +53,5 @@ app.use((err, req, res, _next) => {
 const PORT = parseInt(process.env.PORT, 10) || 3100;
 app.listen(PORT, () => {
   console.log(`Interview server listening on http://localhost:${PORT}`);
+  startAnswersSweeper();
 });

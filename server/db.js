@@ -5,7 +5,7 @@ import { dirname, join } from 'path';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const dbPath = join(__dirname, '..', 'interview.db');
+const dbPath = process.env.INTERVIEW_DB_PATH || join(__dirname, '..', 'interview.db');
 const db = new Database(dbPath);
 
 // Enable WAL mode for better concurrent read performance
@@ -67,5 +67,11 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_profiles_published ON profiles(published);
   CREATE INDEX IF NOT EXISTS idx_profiles_interview ON profiles(interview_id);
 `);
+
+// When the answers of an interview were last emailed to StartSchool.
+const interviewCols = db.prepare('PRAGMA table_info(interviews)').all().map((c) => c.name);
+if (!interviewCols.includes('answers_emailed_at')) {
+  db.exec('ALTER TABLE interviews ADD COLUMN answers_emailed_at TEXT');
+}
 
 export default db;
