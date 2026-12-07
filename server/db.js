@@ -74,4 +74,6 @@ if (!interviewCols.includes('answers_emailed_at')) {
   db.exec('ALTER TABLE interviews ADD COLUMN answers_emailed_at TEXT');
 }
 
+if (!interviewCols.includes('portrait')) db.exec('ALTER TABLE interviews ADD COLUMN portrait TEXT');
+
 export default db;

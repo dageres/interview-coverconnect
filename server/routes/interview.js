@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, raw } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 import db from '../db.js';
@@ -79,17 +79,17 @@ router.post('/start', async (req, res) => {
 // POST /api/interview/:id/answer
 router.post('/:id/answer', async (req, res) => {
   const { id } = req.params;
-  const { answer, topic, source } = req.body;
+  const { answer, topic, source, skip } = req.body;
 
-  if (!answer || typeof answer !== 'string') {
+  if (skip !== true && (!answer || typeof answer !== 'string')) {
     return res.status(400).json({ error: 'answer is required' });
   }
   if (!topic || !TOPIC_KEYS.includes(topic)) {
     return res.status(400).json({ error: 'Invalid topic' });
   }
 
-  const cleanAnswer = answer.slice(0, MAX_ANSWER_LENGTH).trim();
-  if (!cleanAnswer) return res.status(400).json({ error: 'Answer is empty' });
+  const cleanAnswer = skip === true ? '' : answer.slice(0, MAX_ANSWER_LENGTH).trim();
+  if (!cleanAnswer && skip !== true) return res.status(400).json({ error: 'Answer is empty' });
 
   const interview = db.prepare('SELECT * FROM interviews WHERE id = ?').get(id);
   if (!interview) return res.status(404).json({ error: 'Interview not found' });
@@ -111,48 +111,30 @@ router.post('/:id/answer', async (req, res) => {
 
   const answerSource = source === 'voice' ? 'voice' : 'text';
 
-  // Get the last assistant question for this topic (don't trust client's question field)
   const lastAssistantMsg = db.prepare(
-    "SELECT content FROM chat_messages WHERE interview_id = ? AND role = 'assistant' AND topic = ? ORDER BY id DESC LIMIT 1"
-  ).get(id, topic);
-  const question = lastAssistantMsg ? '(from AI)' : '(first answer)';
-
+    "SELECT content, topic FROM chat_messages WHERE interview_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1"
+  ).get(id);
+  if (!lastAssistantMsg || lastAssistantMsg.topic !== topic || lastAssistantMsg.content === '[]') {
+    return res.status(409).json({ error: 'Intervijas tēma jau pabeigta. Atsvaidzini lapu.' });
+  }
+  let question = '';
+  try { question = JSON.parse(lastAssistantMsg.content).join(' / '); } catch {}
   try {
-    db.prepare(
-      'INSERT INTO answers (interview_id, topic, question, answer, answer_source) VALUES (?, ?, ?, ?, ?)'
-    ).run(id, topic, question, cleanAnswer, answerSource);
-
-    db.prepare(
-      'INSERT INTO chat_messages (interview_id, role, content, topic) VALUES (?, ?, ?, ?)'
-    ).run(id, 'user', cleanAnswer, topic);
-
-    db.prepare("UPDATE interviews SET updated_at = datetime('now') WHERE id = ?").run(id);
-
-    const allAnswers = db.prepare('SELECT * FROM answers WHERE interview_id = ? ORDER BY id').all(id);
-    const coveredTopics = new Set(allAnswers.map((a) => a.topic));
     const currentTopicIndex = TOPIC_KEYS.indexOf(topic);
-    const answersForTopic = allAnswers.filter((a) => a.topic === topic);
-
-    let nextQuestions;
-    let nextTopic = topic;
-
-    if (cleanAnswer.length < 20 && answersForTopic.length < 3) {
-      nextQuestions = await generateFollowUp(topic, cleanAnswer, allAnswers);
-    } else if (answersForTopic.length >= 2 && currentTopicIndex < TOPIC_KEYS.length - 1) {
-      nextTopic = TOPIC_KEYS[currentTopicIndex + 1];
-      nextQuestions = await generateQuestions(nextTopic, allAnswers, interview.language);
-    } else {
-      nextQuestions = await generateQuestions(topic, allAnswers, interview.language);
-    }
-
-    db.prepare(
-      'INSERT INTO chat_messages (interview_id, role, content, topic) VALUES (?, ?, ?, ?)'
-    ).run(id, 'assistant', JSON.stringify(nextQuestions), nextTopic);
-
-    const progress = Math.round((coveredTopics.size / TOPICS.length) * 100);
-    const allTopicsCovered = TOPIC_KEYS.every((t) => coveredTopics.has(t));
-
-    res.json({ nextQuestions, currentTopic: nextTopic, progress, allTopicsCovered });
+    const allTopicsCovered = currentTopicIndex === TOPIC_KEYS.length - 1;
+    const nextTopic = allTopicsCovered ? topic : TOPIC_KEYS[currentTopicIndex + 1];
+    const nextQuestions = allTopicsCovered ? [] : await generateQuestions(nextTopic);
+    db.transaction(() => {
+      if (skip !== true) {
+        db.prepare('INSERT INTO answers (interview_id, topic, question, answer, answer_source) VALUES (?, ?, ?, ?, ?)').run(id, topic, question, cleanAnswer, answerSource);
+        db.prepare('INSERT INTO chat_messages (interview_id, role, content, topic) VALUES (?, ?, ?, ?)').run(id, 'user', cleanAnswer, topic);
+      }
+      db.prepare('INSERT INTO chat_messages (interview_id, role, content, topic) VALUES (?, ?, ?, ?)').run(id, 'assistant', JSON.stringify(nextQuestions), nextTopic);
+      db.prepare("UPDATE interviews SET updated_at = datetime('now') WHERE id = ?").run(id);
+    })();
+    const progress = Math.round(((currentTopicIndex + 1) / TOPICS.length) * 100);
+    const answersCount = db.prepare('SELECT COUNT(*) AS c FROM answers WHERE interview_id = ?').get(id).c;
+    res.json({ nextQuestions, currentTopic: nextTopic, progress, allTopicsCovered, answersCount });
   } catch (err) {
     console.error('Error processing answer:', err.message);
     res.status(500).json({ error: 'Failed to process answer' });
@@ -169,26 +151,16 @@ router.get('/:id', (req, res) => {
   }
 
   const answers = db.prepare('SELECT * FROM answers WHERE interview_id = ? ORDER BY id').all(id);
-  const coveredTopics = new Set(answers.map((a) => a.topic));
-  const progress = Math.round((coveredTopics.size / TOPICS.length) * 100);
-  const allTopicsCovered = TOPIC_KEYS.every((t) => coveredTopics.has(t));
-
-  let currentTopic = 'intro';
-  if (answers.length > 0) {
-    const lastAnswerTopic = answers[answers.length - 1].topic;
-    const lastTopicIndex = TOPIC_KEYS.indexOf(lastAnswerTopic);
-    currentTopic = lastTopicIndex < TOPIC_KEYS.length - 1
-      ? TOPIC_KEYS[lastTopicIndex + 1]
-      : lastAnswerTopic;
-  }
-
   const lastAssistantMsg = db.prepare(
-    "SELECT content FROM chat_messages WHERE interview_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1"
+    "SELECT content, topic FROM chat_messages WHERE interview_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1"
   ).get(id);
+  const currentTopic = lastAssistantMsg?.topic || 'intro';
   let lastQuestions = [];
   if (lastAssistantMsg) {
     try { lastQuestions = JSON.parse(lastAssistantMsg.content); } catch {}
   }
+  const allTopicsCovered = currentTopic === TOPIC_KEYS.at(-1) && lastQuestions.length === 0;
+  const progress = allTopicsCovered ? 100 : Math.round(Math.max(0, TOPIC_KEYS.indexOf(currentTopic)) / TOPICS.length * 100);
 
   res.json({
     id: interview.id,
@@ -203,6 +175,21 @@ router.get('/:id', (req, res) => {
     createdAt: interview.created_at,
     updatedAt: interview.updated_at,
   });
+});
+
+// Optional portrait; authenticated via the interview resume token.
+router.post('/:id/photo', raw({ type: 'image/jpeg', limit: '1mb' }), (req, res) => {
+  const interview = db.prepare('SELECT * FROM interviews WHERE id = ?').get(req.params.id);
+  if (!interview || !verifyResumeToken(req, interview)) return res.status(403).json({ error: 'Invalid interview' });
+  if (!['in_progress', 'content_ready'].includes(interview.status)) return res.status(400).json({ error: 'Interview already approved' });
+  const image = req.body;
+  if (!Buffer.isBuffer(image) || image.length < 4 || image[0] !== 255 || image[1] !== 216 || image[image.length - 2] !== 255 || image[image.length - 1] !== 217) {
+    return res.status(400).json({ error: 'Nepieciešams JPEG attēls.' });
+  }
+  const photo = 'data:image/jpeg;base64,' + image.toString('base64');
+  db.prepare('UPDATE interviews SET portrait = ? WHERE id = ?').run(photo, interview.id);
+  db.prepare('UPDATE profiles SET photo_url = ? WHERE interview_id = ?').run(photo, interview.id);
+  res.json({ ok: true });
 });
 
 // POST /api/interview/:id/generate
@@ -273,16 +260,8 @@ router.post('/:id/generate', async (req, res) => {
 
     db.prepare("UPDATE interviews SET status = 'content_ready', updated_at = datetime('now') WHERE id = ?").run(id);
 
-    const savedProfile = db.prepare('SELECT * FROM profiles WHERE interview_id = ?').get(id);
-
-    try {
-      const sent = await sendProfileEmail(savedProfile || { ...profile, id: 0 }, id, answers);
-      if (sent) db.prepare("UPDATE interviews SET answers_emailed_at = datetime('now') WHERE id = ?").run(id);
-    } catch (emailErr) {
-      console.error('Failed to send profile email:', emailErr.message);
-    }
-
-    res.json({ profile });
+    if (interview.portrait) db.prepare('UPDATE profiles SET photo_url = ? WHERE interview_id = ?').run(interview.portrait, id);
+    res.json({ profile: { ...profile, photo_url: interview.portrait || null } });
   } catch (err) {
     console.error('Error generating profile:', err.message);
     res.status(500).json({ error: 'Failed to generate profile' });
@@ -290,7 +269,7 @@ router.post('/:id/generate', async (req, res) => {
 });
 
 // POST /api/interview/:id/approve
-router.post('/:id/approve', (req, res) => {
+router.post('/:id/approve', async (req, res) => {
   const { id } = req.params;
   const interview = db.prepare('SELECT * FROM interviews WHERE id = ?').get(id);
   if (!interview) return res.status(404).json({ error: 'Interview not found' });
@@ -302,7 +281,25 @@ router.post('/:id/approve', (req, res) => {
     return res.status(400).json({ error: 'Profile must be in content_ready state to approve' });
   }
 
+  const edited = req.body?.profile;
+  if (edited && typeof edited === 'object') {
+    const strings = ['intro', 'motto', 'superpower_title', 'superpower_description'];
+    const lists = ['did_you_know', 'ask_me_about', 'life_at_glance', 'dreams', 'inspirations'];
+    const updates = [], values = [];
+    for (const field of strings) if (typeof edited[field] === 'string') { updates.push(field + ' = ?'); values.push(edited[field].slice(0, 1000)); }
+    for (const field of lists) if (Array.isArray(edited[field])) { updates.push(field + ' = ?'); values.push(JSON.stringify(edited[field].filter(x => typeof x === 'string').slice(0, 8).map(x => x.slice(0, 500)))); }
+    if (Array.isArray(edited.experience)) {
+      updates.push('experience = ?'); values.push(JSON.stringify(edited.experience.slice(0, 8).map(x => ({title: String(x?.title || '').slice(0, 200), description: String(x?.description || '').slice(0, 500)})).filter(x => x.title || x.description)));
+    }
+    if (updates.length) db.prepare('UPDATE profiles SET ' + updates.join(', ') + ' WHERE interview_id = ?').run(...values, id);
+  }
   db.prepare("UPDATE interviews SET status = 'approved', updated_at = datetime('now') WHERE id = ?").run(id);
+  const savedProfile = db.prepare('SELECT * FROM profiles WHERE interview_id = ?').get(id);
+  const answers = db.prepare('SELECT * FROM answers WHERE interview_id = ? ORDER BY id').all(id);
+  try {
+    const sent = await sendProfileEmail(savedProfile, id, answers);
+    if (sent) db.prepare("UPDATE interviews SET answers_emailed_at = datetime('now') WHERE id = ?").run(id);
+  } catch (err) { console.error('Failed to send approved profile email:', err.message); }
   res.json({ status: 'approved' });
 });
 

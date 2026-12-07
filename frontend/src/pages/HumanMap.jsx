@@ -117,9 +117,9 @@ export default function HumanMap() {
           <div className="absolute -inset-4 bg-gradient-to-br from-primary/10 via-transparent to-accent/10 rounded-3xl blur-xl" />
           <div className="relative">
             {/* Photo placeholder */}
-            <div className="w-24 h-24 rounded-2xl bg-gradient-to-br from-primary to-accent flex items-center justify-center text-3xl font-bold mb-6">
+            {profile.photo_url ? <img src={profile.photo_url} alt={profile.name} className="w-32 h-32 rounded-2xl object-cover mb-6" /> : <div className="w-24 h-24 rounded-2xl bg-gradient-to-br from-primary to-accent flex items-center justify-center text-3xl font-bold mb-6">
               {profile.name?.charAt(0)?.toUpperCase() || '?'}
-            </div>
+            </div>}
             <h1 className="text-4xl sm:text-5xl font-bold mb-3">{profile.name}</h1>
             {profile.intro && (
               <p className="text-lg text-white/70 max-w-xl">{profile.intro}</p>

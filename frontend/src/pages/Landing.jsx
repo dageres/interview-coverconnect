@@ -51,7 +51,7 @@ export default function Landing() {
             who you are beyond your profession
           </p>
           <Link to="/interview" className="btn-accent text-lg inline-block">
-            Sākt interviju
+            Sākt interviju · ~5 min
           </Link>
         </div>
       </section>

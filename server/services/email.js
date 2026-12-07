@@ -149,6 +149,7 @@ export async function sendProfileEmail(profile, interviewId, answers = []) {
     subject: `New Human Map: ${profile.name} — StartSchool`,
     text,
     html,
+    attachments: profile.photo_url?.startsWith('data:image/jpeg;base64,') ? [{ filename: 'portrait.jpg', content: Buffer.from(profile.photo_url.split(',')[1], 'base64'), contentType: 'image/jpeg' }] : [],
   });
 
   return true;

@@ -58,11 +58,11 @@ export async function startInterview() {
   return data;
 }
 
-export function submitAnswer(id, { answer, topic, source }) {
+export function submitAnswer(id, { answer, topic, source, skip }) {
   return request(`/interview/${id}/answer`, {
     method: 'POST',
     headers: resumeHeaders(),
-    body: JSON.stringify({ answer, topic, source }),
+    body: JSON.stringify({ answer, topic, source, skip }),
   });
 }
 
@@ -78,10 +78,11 @@ export function generateProfile(id, participantName) {
   });
 }
 
-export function approveProfile(id) {
+export function approveProfile(id, profile) {
   return request(`/interview/${id}/approve`, {
     method: 'POST',
     headers: resumeHeaders(),
+    body: JSON.stringify({ profile }),
   });
 }
 
@@ -127,4 +128,12 @@ export function publishProfile(id) {
     method: 'POST',
     headers: authHeaders(),
   });
+}
+
+export async function uploadPortrait(id, image) {
+  const res = await fetch(`${BASE}/interview/${id}/photo`, {
+    method: 'POST', headers: { ...resumeHeaders(), 'Content-Type': 'image/jpeg' }, body: image,
+  });
+  if (!res.ok) throw new Error('Neizdevās augšupielādēt foto. Mēģini vēlreiz vai nosūti to e-pastā.');
+  return res.json();
 }

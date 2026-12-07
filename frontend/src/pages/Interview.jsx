@@ -7,6 +7,7 @@ import {
   getInterview,
   generateProfile,
   approveProfile,
+  uploadPortrait,
   getStoredInterview,
   clearStoredInterview,
 } from '../lib/api';
@@ -28,6 +29,10 @@ export default function Interview() {
 
   const [step, setStep] = useState('intro'); // 'intro' | 'questions' | 'name' | 'generating' | 'review' | 'done'
   const [name, setName] = useState('');
+  const [answersCount, setAnswersCount] = useState(0);
+  const [portrait, setPortrait] = useState(null);
+  const [photoPreview, setPhotoPreview] = useState('');
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [interviewId, setInterviewId] = useState(null);
   const [currentTopic, setCurrentTopic] = useState(TOPIC_KEYS[0]);
   const [progress, setProgress] = useState(0);
@@ -57,10 +62,11 @@ export default function Interview() {
         if (cancelled) return;
         setInterviewId(id);
         setName(data.participantName || '');
+        setAnswersCount(data.answersCount || 0);
         setCurrentTopic(data.currentTopic);
         setProgress(data.progress);
         setAllTopicsCovered(data.allTopicsCovered);
-        if (data.questions?.length) setQuestions(data.questions);
+        setQuestions(data.questions || []);
 
         if (data.status === 'approved' || data.status === 'published') {
           setStep('done');
@@ -118,14 +124,15 @@ export default function Interview() {
   }, []);
 
   // Sends ONE answer; the response replaces the question list.
-  const handleSubmitAnswer = async (qIndex, source) => {
+  const handleSubmitAnswer = async (qIndex, source, skip = false) => {
     const answer = (answers[qIndex] || '').trim();
-    if (!answer) return;
+    if (!answer && !skip) return;
     setLoading(true);
     setError(null);
     try {
-      const data = await submitAnswer(interviewId, { answer, topic: currentTopic, source });
+      const data = await submitAnswer(interviewId, { answer, topic: currentTopic, source, skip });
       setQuestions(data.nextQuestions || []);
+      setAnswersCount(data.answersCount || 0);
       setCurrentTopic(data.currentTopic);
       setProgress(data.progress);
       setAllTopicsCovered(data.allTopicsCovered);
@@ -137,6 +144,28 @@ export default function Interview() {
     }
   };
 
+  const handlePhoto = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPhotoBusy(true); setError(null);
+    try {
+      if (file.size > 20 * 1024 * 1024) throw new Error('Foto nedrīkst pārsniegt 20 MB.');
+      const bitmap = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = 'white'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.8));
+      if (!blob || blob.size > 1024 * 1024) throw new Error('Neizdevās sagatavot foto.');
+      setPortrait(blob);
+      setPhotoPreview(canvas.toDataURL('image/jpeg', 0.8));
+    } catch (err) { setError(err.message || 'Izvēlies JPG vai PNG foto.'); }
+    finally { setPhotoBusy(false); }
+  };
+
   const handleGenerate = async (e) => {
     e.preventDefault();
     if (!name.trim()) return;
@@ -144,6 +173,7 @@ export default function Interview() {
     setLoading(true);
     setError(null);
     try {
+      if (portrait) await uploadPortrait(interviewId, portrait);
       const data = await generateProfile(interviewId, name.trim());
       setProfile(data.profile);
       setStep('review');
@@ -159,7 +189,9 @@ export default function Interview() {
     setLoading(true);
     setError(null);
     try {
-      await approveProfile(interviewId);
+      const { photo_url, name, ...editable } = profile;
+      for (const k of Object.keys(editable)) if (Array.isArray(editable[k]) && k !== 'experience') editable[k] = editable[k].filter(x => x.trim());
+      await approveProfile(interviewId, editable);
       clearStoredInterview();
       setStep('done');
     } catch (err) {
@@ -206,7 +238,7 @@ export default function Interview() {
         {step === 'intro' && (
           <div className="max-w-md mx-auto text-center">
             <h1 className="text-3xl font-bold mb-2">Sveiki!</h1>
-            <p className="text-white/60 mb-8">Atbildi uz dažiem jautājumiem, lai izveidotu savu Human Map</p>
+            <p className="text-white/60 mb-8">Aptuveni 5 minūtes. Atbildi ar tekstu vai balsi, tikai uz jautājumiem, kas Tev šķiet interesanti.</p>
             <button
               onClick={handleStart}
               disabled={loading}
@@ -236,26 +268,22 @@ export default function Interview() {
               </div>
             </div>
 
-            {allTopicsCovered && (
-              <div className="card mb-6 text-center">
-                <p className="text-white/70 mb-4">Visas tēmas ir aptvertas. Vari izveidot profilu vai turpināt atbildēt.</p>
-                <button onClick={() => setStep('name')} className="btn-accent">
-                  Izveidot profilu
-                </button>
+            {allTopicsCovered ? (
+              <div className="card text-center">
+                <p className="text-white/70 mb-4">Intervija pabeigta! {answersCount === 0 ? 'Lai izveidotu profilu, nepieciešama vismaz viena atbilde.' : 'Laiks izveidot Tavu Human Map.'}</p>
+                {answersCount > 0 ? <button onClick={() => setStep('name')} className="btn-accent">Izveidot profilu</button> : <button onClick={() => { clearStoredInterview(); window.location.assign('/interview'); }} className="btn-accent">Sākt no jauna</button>}
               </div>
+            ) : (
+              <>
+                <p className="text-sm text-white/60 mb-3">Atbildi uz tik daudziem jautājumiem, cik vēlies, vienā īsā atbildē. Vari arī izlaist tēmu.</p>
+                <div className="mb-3 space-y-2">{shownQuestions.map((q, i) => <p key={i} className="text-white/90">• {q}</p>)}</div>
+                <QuestionCard key={currentTopic} question="Tava atbilde" value={answers[0] || ''} onChange={handleAnswerChange(0)} onSubmit={(source) => handleSubmitAnswer(0, source)} submitting={loading} />
+                <div className="flex flex-wrap gap-4 justify-between">
+                  <button disabled={loading} onClick={() => handleSubmitAnswer(0, 'text', true)} className="text-sm text-white/60 hover:text-white">Izlaist tēmu →</button>
+                  {answersCount > 0 && <button disabled={loading} onClick={() => setStep('name')} className="text-sm text-accent">Pabeigt interviju</button>}
+                </div>
+              </>
             )}
-
-            <p className="text-sm text-white/50 mb-3">Atbildi uz jebkuru jautājumu, lai turpinātu.</p>
-            {shownQuestions.map((q, i) => (
-              <QuestionCard
-                key={`${currentTopic}-${i}-${q}`}
-                question={q}
-                value={answers[i] || ''}
-                onChange={handleAnswerChange(i)}
-                onSubmit={(source) => handleSubmitAnswer(i, source)}
-                submitting={loading}
-              />
-            ))}
           </div>
         )}
 
@@ -263,7 +291,7 @@ export default function Interview() {
         {step === 'name' && (
           <div className="max-w-md mx-auto text-center">
             <h1 className="text-3xl font-bold mb-2">Gandrīz gatavs!</h1>
-            <p className="text-white/60 mb-8">Ievadi savu vārdu, lai izveidotu profilu</p>
+            <p className="text-white/60 mb-8">Ievadi vārdu un, ja vēlies, pievieno portreta foto.</p>
             <form onSubmit={handleGenerate}>
               <input
                 type="text"
@@ -275,9 +303,16 @@ export default function Interview() {
                 required
                 aria-label="Tavs vārds"
               />
+              <div className="card text-left mb-4">
+                <label className="block font-semibold mb-2">Portreta foto (nav obligāts)</label>
+                {photoPreview && <img src={photoPreview} alt="Tavs portrets" className="w-24 h-24 rounded-xl object-cover mb-3" />}
+                <input type="file" accept="image/*" onChange={handlePhoto} disabled={photoBusy || loading} className="w-full text-sm mb-3" aria-label="Augšupielādēt portreta foto" />
+                {photoPreview && <button type="button" className="text-sm text-white/60 mb-2" onClick={() => { setPortrait(null); setPhotoPreview(''); }}>Noņemt foto</button>}
+                <p className="text-xs text-white/60">Nav foto? Vari to vēlāk nosūtīt uz <a className="text-primary" href="mailto:sintija.markus@startschool.org">sintija.markus@startschool.org</a>, norādot savu vārdu.</p>
+              </div>
               <button
                 type="submit"
-                disabled={loading || !name.trim()}
+                disabled={loading || photoBusy || !name.trim()}
                 className="btn-primary w-full disabled:opacity-50"
               >
                 Izveidot profilu
@@ -317,61 +352,30 @@ export default function Interview() {
             </div>
 
             <div className="card mb-6">
+              {profile.photo_url && <img src={profile.photo_url} alt="Tavs portrets" className="w-24 h-24 rounded-xl object-cover mb-3" />}
               <h3 className="text-xl font-bold mb-1">{profile.name}</h3>
-              {profile.motto && (
-                <p className="text-accent italic mb-4">"{profile.motto}"</p>
-              )}
-              {profile.intro && (
-                <p className="text-white/70 mb-4">{profile.intro}</p>
-              )}
-
-              {profile.did_you_know?.length > 0 && (
-                <div className="mb-4">
-                  <h4 className="text-sm font-semibold text-primary uppercase tracking-wide mb-2">Did You Know?</h4>
-                  <ul className="space-y-1">
-                    {profile.did_you_know.map((item, i) => (
-                      <li key={i} className="text-white/70 text-sm">- {item}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {profile.superpower_title && (
-                <div className="mb-4">
-                  <h4 className="text-sm font-semibold text-primary uppercase tracking-wide mb-2">Superpower</h4>
-                  <p className="text-white/70 text-sm">
-                    <strong>{profile.superpower_title}</strong>
-                    {profile.superpower_description && ` — ${profile.superpower_description}`}
-                  </p>
-                </div>
-              )}
-
-              {profile.life_at_glance?.length > 0 && (
-                <div className="mb-4">
-                  <h4 className="text-sm font-semibold text-primary uppercase tracking-wide mb-2">Life at a Glance</h4>
-                  <ul className="space-y-1">
-                    {profile.life_at_glance.map((item, i) => (
-                      <li key={i} className="text-white/70 text-sm">- {item}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {profile.inspirations?.length > 0 && (
-                <div className="mb-4">
-                  <h4 className="text-sm font-semibold text-primary uppercase tracking-wide mb-2">What Inspires Me</h4>
-                  <ul className="space-y-1">
-                    {profile.inspirations.map((item, i) => (
-                      <li key={i} className="text-white/70 text-sm">- {item}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+              <p className="text-sm text-white/60 mb-4">Pārbaudi faktus, papildini vai izdzēs jebkuru informāciju, kuru nevēlies publicēt.</p>
+              {[
+                ['intro', 'Name & Intro'], ['motto', 'My Motto'], ['did_you_know', '01 / Did You Know?'], ['ask_me_about', '02 / Ask Me About…'],
+                ['superpower_title', '03 / My Superpower — title'], ['superpower_description', 'Superpower description'],
+                ['experience', 'Experience & Achievements'], ['life_at_glance', 'Life at a Glance'], ['dreams', 'Projects, Dreams & Wishes'], ['inspirations', 'What Inspires Me']
+              ].map(([field, label]) => {
+                const value = profile[field];
+                const isList = Array.isArray(value);
+                const display = field === 'experience' ? (value || []).map(x => x.title + ': ' + x.description).join('\n') : isList ? value.join('\n') : value || '';
+                return <label key={field} className="block mb-4">
+                  <span className="text-sm text-primary font-semibold">{label}</span>
+                  <textarea rows={isList ? 3 : 2} value={display} onChange={e => {
+                    const text = e.target.value;
+                    setProfile(prev => ({ ...prev, [field]: field === 'experience' ? text.split('\n').map(line => {const i = line.indexOf(':'); return i < 0 ? {title: line, description: ''} : {title: line.slice(0, i), description: line.slice(i + 1).trim()};}) : isList ? text.split('\n') : text }));
+                  }} className="w-full bg-navy border border-white/10 rounded-xl px-3 py-2 mt-1 text-white text-sm" />
+                </label>;
+              })}
             </div>
 
             <div className="flex gap-4 justify-center">
               <button onClick={handleApprove} disabled={loading} className="btn-accent disabled:opacity-50">
-                {loading ? 'Apstiprina...' : 'Apstiprināt un publicēt'}
+                {loading ? 'Apstiprina...' : 'Apstiprināt profilu'}
               </button>
             </div>
           </div>
